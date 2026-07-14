@@ -1,0 +1,94 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  bankAccounts BankAccount[]
+  sentTransfers     Transfer[] @relation("SentTransfers")
+  receivedTransfers Transfer[] @relation("ReceivedTransfers")
+  transactions Transaction[]
+}
+
+model BankAccount {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  bankName      String
+  accountNumber String
+  routingNumber String
+  nickname      String?
+  isPrimary     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  deposits    Deposit[]
+  withdrawals Withdrawal[]
+
+  @@index([userId])
+}
+
+// Wallet balance is derived from the sum of Transaction amounts, kept as a
+// running snapshot here so reads don't require aggregating full history.
+model Wallet {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  balance   Int      @default(0) // stored in cents to avoid float rounding
+  updatedAt DateTime @updatedAt
+}
+
+model Deposit {
+  id            String      @id @default(uuid())
+  userId        String
+  bankAccountId String
+  bankAccount   BankAccount @relation(fields: [bankAccountId], references: [id])
+  amount        Int
+  status        String      @default("completed") // pending | completed | failed
+  createdAt     DateTime    @default(now())
+}
+
+model Withdrawal {
+  id            String      @id @default(uuid())
+  userId        String
+  bankAccountId String
+  bankAccount   BankAccount @relation(fields: [bankAccountId], references: [id])
+  amount        Int
+  status        String      @default("completed")
+  createdAt     DateTime    @default(now())
+}
+
+model Transfer {
+  id           String   @id @default(uuid())
+  senderId     String
+  sender       User     @relation("SentTransfers", fields: [senderId], references: [id])
+  receiverId   String
+  receiver     User     @relation("ReceivedTransfers", fields: [receiverId], references: [id])
+  amount       Int
+  note         String?
+  status       String   @default("completed")
+  createdAt    DateTime @default(now())
+}
+
+// Unified ledger of every balance-affecting event, used to render account history.
+model Transaction {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  type       String   // deposit | withdrawal | transfer_in | transfer_out
+  amount     Int
+  balanceAfter Int
+  refId      String   // id of the Deposit/Withdrawal/Transfer this entry is derived from
+  description String
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+}
